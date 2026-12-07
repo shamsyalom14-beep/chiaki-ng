@@ -102,12 +102,26 @@ jobs:
 
       - name: Setup shaderc
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          $url = ((Invoke-WebRequest -UseBasicParsing -Uri "https://storage.googleapis.com/shaderc/badges/build_link_windows_vs2019_release.html").Content | Select-String -Pattern 'url=(.*)"').Matches.Groups[1].Value
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile .\shaderc.zip
-          Expand-Archive -LiteralPath "shaderc.zip" -DestinationPath "."
-          cp "./install/*" "./${{ env.dep_folder }}" -Force -Recurse
-          rm "./install" -r -force
+          # The old shaderc download link is gone; the Vulkan SDK ships shaderc, so use that.
+          $sdk = "${{ env.VULKAN_SDK }}"
+          $deps = "${{ github.workspace }}\${{ env.dep_folder }}"
+          New-Item -ItemType Directory -Force "$deps\bin","$deps\lib\pkgconfig","$deps\include" | Out-Null
+          Copy-Item "$sdk\Bin\shaderc_shared.dll" "$deps\bin" -Force
+          Copy-Item "$sdk\Lib\shaderc_shared.lib" "$deps\lib" -Force
+          Copy-Item "$sdk\Include\shaderc" "$deps\include" -Recurse -Force
+          $prefix = $deps -replace '\\','/'
+          @(
+            "prefix=$prefix",
+            'libdir=${prefix}/lib',
+            'includedir=${prefix}/include',
+            '',
+            'Name: shaderc',
+            'Description: shaderc from the Vulkan SDK',
+            'Version: 2025.1',
+            'Libs: -L${libdir} -lshaderc_shared',
+            'Cflags: -I${includedir}'
+          ) | Set-Content -Encoding ascii "$deps\lib\pkgconfig\shaderc.pc"
+          Get-ChildItem "$deps\bin\shaderc_shared.dll","$deps\lib\shaderc_shared.lib"
 
       - name: Make build directory
         run: |
