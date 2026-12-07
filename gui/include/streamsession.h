@@ -31,6 +31,7 @@
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "settings.h"
+#include "zeusbridge.h"
 
 #include <QObject>
 #include <QImage>
@@ -220,6 +221,17 @@ class StreamSession : public QObject
 		bool rumble_haptics_on;
 		float PS_TOUCHPAD_MAX_X, PS_TOUCHPAD_MAX_Y;
 		ChiakiControllerState keyboard_state;
+
+		// Zeus bridge: controller state pushed over localhost UDP, merged with
+		// everything else and sent to the console the moment it arrives.
+		ZeusBridge *zeus_bridge = nullptr;
+		QMutex zeus_mutex;
+		ChiakiControllerState zeus_state;
+		ChiakiControllerState zeus_gui_state; // last state built by SendFeedbackState
+		bool zeus_active = false;
+		bool zeus_gui_blocked = false;
+		void SetMergedControllerState(const ChiakiControllerState &gui_state, bool blocked);
+		void OnZeusState(const ChiakiControllerState &state, bool active);
 		ChiakiControllerState touch_state;
 		QMap<int, uint8_t> touch_tracker;
 		int8_t mouse_touch_id;

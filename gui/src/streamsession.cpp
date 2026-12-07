@@ -709,10 +709,19 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	});
 
 	StartAudioOutDrainThread();
+
+	chiaki_controller_state_set_idle(&zeus_state);
+	chiaki_controller_state_set_idle(&zeus_gui_state);
+	zeus_bridge = new ZeusBridge(GetChiakiLog(), [this](const ChiakiControllerState &state, bool active) {
+		OnZeusState(state, active);
+	});
 }
 
 StreamSession::~StreamSession()
 {
+	// Stop the Zeus bridge thread before the session goes away.
+	delete zeus_bridge;
+	zeus_bridge = nullptr;
 	mic_active.storeRelaxed(false);
 	StopAudioOutDrainThread();
 	if(audio_out)
@@ -1317,7 +1326,7 @@ void StreamSession::DpadSendFeedbackState()
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
 	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
-	chiaki_session_set_controller_state(&session, &state);
+	SetMergedControllerState(state, input_block != 0);
 }
 
 void StreamSession::SendFeedbackState()
@@ -1373,7 +1382,30 @@ void StreamSession::SendFeedbackState()
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
 	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
+	SetMergedControllerState(state, input_block != 0);
+}
+
+void StreamSession::SetMergedControllerState(const ChiakiControllerState &gui_state, bool blocked)
+{
+	QMutexLocker locker(&zeus_mutex);
+	zeus_gui_state = gui_state;
+	zeus_gui_blocked = blocked;
+	ChiakiControllerState state = gui_state;
+	if(zeus_active && !blocked)
+		chiaki_controller_state_or(&state, &state, &zeus_state);
 	chiaki_session_set_controller_state(&session, &state);
+}
+
+// Called on the Zeus bridge thread for every packet.
+void StreamSession::OnZeusState(const ChiakiControllerState &state, bool active)
+{
+	QMutexLocker locker(&zeus_mutex);
+	zeus_state = state;
+	zeus_active = active;
+	ChiakiControllerState merged = zeus_gui_state;
+	if(zeus_active && !zeus_gui_blocked)
+		chiaki_controller_state_or(&merged, &merged, &zeus_state);
+	chiaki_session_set_controller_state(&session, &merged);
 }
 
 void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
